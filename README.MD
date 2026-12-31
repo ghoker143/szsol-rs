@@ -26,7 +26,7 @@ Inspired by [usrshare/szsol](https://github.com/usrshare/szsol).
 cargo build --release
 cargo run                  # random game (TUI, default)
 cargo run -- 42            # seeded game
-cargo run -- --cli         # legacy CLI mode (text commands, good for SSH/scripts)
+cargo run -- --cli         # interactive CLI, also accepts piped commands
 ```
 
 ## 🎮 Controls (TUI)
@@ -53,8 +53,21 @@ Click a column, free cell, or foundation to select and move cards. The help over
 
 ## 🖨️ CLI Mode
 
-The text-only mode (`--cli`) is preserved for 摸鱼 purposes.  
-Type `help` inside the game to see all available commands, including `solve`.
+Type a source and destination, then press Enter. Columns are `0` through `7`, free cells are `a`, `b`, `c`, and `f` sends a card to its foundation. The flower slot is labeled `FL`.
+
+| Input | Action |
+|---|---|
+| `35` or `3 5` | Move the exposed card from column 3 to column 5 |
+| `3a`, `a5` | Store a card in A or move it back to a column |
+| `3f`, `af` | Send a card to its foundation |
+| `3+2 5`, `3*5` | Move two cards or the longest legal stack to column 5 |
+| `d` | Preview dragon progress. Completed sets appear as `[R+]`, `[G+]` or `[B+]` in a locked cell |
+| `dr`, `dg`, `db` | Merge red, green or black dragons |
+| `u`, `s`, `n`, `q`, `?` | Undo, solve, new game, quit, help |
+
+Tab and Shift-Tab cycle through completions. Enter accepts a unique move for a selected source. Type a column number such as `3` or `3+`, then press Up/Down to grow or shrink the stack. Only the uppermost selected card blinks. On an empty prompt, Up/Down browse history and Left/Right select a pile. When navigating with arrows, press Space to choose a destination, then Left/Right and Enter to move. Esc cancels a completion or selection.
+
+The solver prints the same short moves you can type at the prompt. Pipes, dumb terminals and windows too small for the board use line input without live previews. The CLI adapts to 256-color and basic terminals. Set `NO_COLOR=1` to disable the palette.
 
 ## 🗺️ Roadmap
 
