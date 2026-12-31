@@ -136,24 +136,32 @@ impl<R: Renderer> Game<R> {
             self.renderer.info(&format!("Auto-moved {} card(s) to foundation.", n));
         }
 
-        self.renderer.render_header(self.save_data.total_wins(), self.board.seed);
-        self.renderer.render(&self.board);
+        let mut editor = crate::cli::Editor::default();
 
         loop {
-            print!("> ");
-            stdout.flush().unwrap();
-
-            let mut line = String::new();
-            if stdin.lock().read_line(&mut line).unwrap() == 0 {
-                if let Some(last) = self.save_data.records.last_mut() {
-                    last.current_board = Some(self.board.clone());
-                    last.undo_history = self.history.clone();
+            let wins = self.save_data.total_wins();
+            let line = match editor.read(&self.board, wins) {
+                Ok(Some(line)) => line,
+                Ok(None) => {
+                    self.renderer.render_header(wins, self.board.seed);
+                    self.renderer.render(&self.board);
+                    print!("> ");
+                    stdout.flush().unwrap();
+                    let mut line = String::new();
+                    if stdin.lock().read_line(&mut line).unwrap() == 0 {
+                        self.handle(Command::Quit);
+                        break;
+                    }
+                    line
                 }
-                self.save_data.save();
-                break;
-            }
+                Err(err) => {
+                    self.renderer.error(&err.to_string());
+                    self.handle(Command::Quit);
+                    break;
+                }
+            };
 
-            match parse_command(&line) {
+            match parse_command(&line, &self.board) {
                 Err(e) => self.renderer.error(&e),
                 Ok(cmd) => {
                     let quit = self.handle(cmd);
@@ -180,14 +188,7 @@ impl<R: Renderer> Game<R> {
                     if self.board.is_won() {
                         self.record_win();
                         self.renderer.win();
-                        // Handle post-win input (like typing "new" to deal another hand)
-                        self.renderer.render_header(self.save_data.total_wins(), self.board.seed);
-                        self.renderer.render(&self.board);
-                        continue;
                     }
-
-                    self.renderer.render_header(self.save_data.total_wins(), self.board.seed);
-                    self.renderer.render(&self.board);
                 }
             }
         }
@@ -903,12 +904,12 @@ impl<R: Renderer> Game<R> {
                 self.save_history();
                 let col_len = self.board.columns[src].len();
                 // stack_start is depth from top; convert to absolute index.
-                let abs_idx = if col_len == 0 {
-                    self.renderer.error("Source column is empty.");
+                let abs_idx = if stack_start >= col_len {
+                    self.renderer.error("Not enough cards in source column.");
                     self.history.pop();
                     return false;
                 } else {
-                    col_len.saturating_sub(1 + stack_start)
+                    col_len - 1 - stack_start
                 };
 
                 match self.board.move_stack(src, abs_idx, dst) {

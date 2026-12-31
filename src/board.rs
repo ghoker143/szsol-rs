@@ -283,7 +283,7 @@ impl Board {
     }
 
     /// Count how many dragons of `suit` are currently exposed (column tops or free cells).
-    fn count_exposed_dragons(&self, suit: Suit) -> usize {
+    pub(crate) fn count_exposed_dragons(&self, suit: Suit) -> usize {
         let dragon = Card::Dragon(suit);
         let in_cols = self
             .columns
@@ -443,6 +443,18 @@ impl Board {
         start_idx: usize,
         dst_col: usize,
     ) -> Result<Vec<GameEvent>, &'static str> {
+        self.check_stack(src_col, start_idx, dst_col)?;
+        let stack: Vec<Card> = self.columns[src_col].drain(start_idx..).collect();
+        let events = vec![GameEvent::StackMoved {
+            stack: stack.clone(),
+            src_col,
+            dst_col,
+        }];
+        self.columns[dst_col].extend(stack);
+        Ok(events)
+    }
+
+    pub fn check_stack(&self, src_col: usize, start_idx: usize, dst_col: usize) -> Result<(), &'static str> {
         if src_col == dst_col {
             return Err("Source and destination columns are the same");
         }
@@ -468,15 +480,7 @@ impl Board {
             return Err("Stack cannot be placed on destination column");
         }
 
-        // Execute the move.
-        let stack: Vec<Card> = self.columns[src_col].drain(start_idx..).collect();
-        let events = vec![GameEvent::StackMoved {
-            stack: stack.clone(),
-            src_col,
-            dst_col,
-        }];
-        self.columns[dst_col].extend(stack);
-        Ok(events)
+        Ok(())
     }
 
     // -------------------------------------------------------------------------

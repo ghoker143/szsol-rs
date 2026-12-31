@@ -115,7 +115,6 @@ impl SolverProgress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SolverMove {
     /// `depth_from_top`: 0 = only the top card, 1 = top two cards, etc.
-    /// This matches the game's command syntax: `cc src:depth dst`.
     ColToCol { src: usize, dst: usize, depth_from_top: usize },
     ColToFree { src: usize, dst: usize },
     FreeToCol { src: usize, dst: usize },
@@ -127,27 +126,17 @@ pub enum SolverMove {
 impl SolverMove {
     /// Format this move as the game CLI command string the player would type.
     pub fn to_command_str(self) -> String {
+        let cell = |index: usize| (b'a' + index as u8) as char;
         match self {
             SolverMove::ColToCol { src, dst, depth_from_top: 0 } =>
-                format!("cc {} {}", src, dst),
+                format!("{src}{dst}"),
             SolverMove::ColToCol { src, dst, depth_from_top: d } =>
-                format!("cc {}:{} {}", src, d, dst),
-            SolverMove::ColToFree { src, dst } =>
-                format!("cf {} {}", src, dst),
-            SolverMove::FreeToCol { src, dst } =>
-                format!("fc {} {}", src, dst),
-            SolverMove::ColToFound { src } =>
-                format!("ctf {}", src),
-            SolverMove::FreeToFound { src } =>
-                format!("ftf {}", src),
-            SolverMove::Merge { suit } => {
-                let s = match suit {
-                    Suit::Red   => "r",
-                    Suit::Green => "g",
-                    Suit::Black => "b",
-                };
-                format!("dragon {}", s)
-            }
+                format!("{src}+{} {dst}", d + 1),
+            SolverMove::ColToFree { src, dst } => format!("{src}{}", cell(dst)),
+            SolverMove::FreeToCol { src, dst } => format!("{}{dst}", cell(src)),
+            SolverMove::ColToFound { src } => format!("{src}f"),
+            SolverMove::FreeToFound { src } => format!("{}f", cell(src)),
+            SolverMove::Merge { suit } => format!("d{}", suit.symbol().to_ascii_lowercase()),
         }
     }
 }

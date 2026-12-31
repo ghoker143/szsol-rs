@@ -60,37 +60,17 @@ impl CliRenderer {
         CliRenderer
     }
 
-    fn card_str(&self, card: crate::card::Card) -> String {
-        use crate::card::{Card, Suit};
-        let label = card.label();
-        match card {
-            Card::Numbered(Suit::Red, _) | Card::Dragon(Suit::Red) => {
-                format!("\x1b[31m{}\x1b[0m", label) // red
-            }
-            Card::Numbered(Suit::Green, _) | Card::Dragon(Suit::Green) => {
-                format!("\x1b[32m{}\x1b[0m", label) // green
-            }
-            Card::Numbered(Suit::Black, _) | Card::Dragon(Suit::Black) => {
-                format!("\x1b[90m{}\x1b[0m", label) // dark gray
-            }
-            Card::Flower => format!("\x1b[35m{}\x1b[0m", label), // magenta
-        }
+    pub(crate) fn card_str(&self, card: crate::card::Card) -> String {
+        use crate::cli::style::Ink;
+        card.suit().map_or(Ink::Violet, Ink::suit).paint(&card.label())
     }
 
     fn freecell_str(&self, fc: &crate::board::FreeCellState) -> String {
         use crate::board::FreeCellState;
         match fc {
-            FreeCellState::Empty => "   ".to_string(),
+            FreeCellState::Empty => "[  ]".to_string(),
             FreeCellState::Card(c) => format!("[{}]", self.card_str(*c)),
-            FreeCellState::DragonLocked(s) => {
-                use crate::card::Suit;
-                let label = match s {
-                    Suit::Red => "\x1b[31mXXX\x1b[0m",
-                    Suit::Green => "\x1b[32mXXX\x1b[0m",
-                    Suit::Black => "\x1b[90mXXX\x1b[0m",
-                };
-                format!("[{}]", label)
-            }
+            FreeCellState::DragonLocked(s) => crate::cli::style::locked(*s),
         }
     }
 }
@@ -105,12 +85,12 @@ impl Renderer for CliRenderer {
         // Free cells (0–2)
         print!("  FREE CELLS:  ");
         for (i, fc) in board.free_cells.iter().enumerate() {
-            print!("{}: {}  ", i, self.freecell_str(fc));
+            print!("{}: {}  ", (b'a' + i as u8) as char, self.freecell_str(fc));
         }
 
         // Flower slot
         if board.flower_placed {
-            print!("  FLOWER: \x1b[35m[FL]\x1b[0m  ");
+            print!("  FLOWER: [{}]  ", self.card_str(crate::card::Card::Flower));
         } else {
             print!("  FLOWER: [  ]  ");
         }
@@ -165,11 +145,11 @@ impl Renderer for CliRenderer {
     }
 
     fn info(&mut self, msg: &str) {
-        println!("\x1b[36m[INFO]\x1b[0m {}", msg);
+        println!("{} {}", crate::cli::style::Ink::Cyan.paint("[INFO]"), msg);
     }
 
     fn error(&mut self, msg: &str) {
-        println!("\x1b[31m[ERR ]\x1b[0m {}", msg);
+        println!("{} {}", crate::cli::style::Ink::Red.paint("[ERR ]"), msg);
     }
 
     fn render_header(&mut self, total_wins: usize, seed: u64) {
@@ -207,77 +187,66 @@ impl Renderer for CliRenderer {
             );
         } else {
             let padding = " ".repeat(40_usize.saturating_sub(rank_display_width) / 2);
-            println!(
-                "\n\x1b[32m\
+            let banner = format!(
+                "\n\
                  /// KERNEL PANIC: TOO MUCH FREE TIME ///\n\
                  ========================================\n\
                      [!] EMPLOYEE OF THE MONTH [!]\n\
                  Wins: {:<4} | Seed: {:<15}\n\
                  {}{}\n\
-                 ========================================\
-                 \x1b[0m",
+                 ========================================",
                  total_wins, seed, padding, rank_str
             );
+            println!("{}", crate::cli::style::Ink::Green.paint(&banner));
         }
     }
 
     fn help(&mut self) {
+        use crate::cli::style::{Ink, locked};
+        use crate::card::Suit;
+        let commands = Ink::Cyan.paint("COMMANDS");
+        let keys = Ink::Cyan.paint("KEYS");
+        let completed = Suit::ALL.map(locked).join(" ");
         println!(
             r#"
-╔══════════════════════════════════════════════════════════════╗
-║          SHENZHEN I/O Solitaire – CLI Help                   ║
-╠══════════════════════════════════════════════════════════════╣
-║  GOAL: Move all numbered cards (1-9) to the foundation and   ║
-║        clear the tableau.                                    ║
-║                                                              ║
-║  CARDS: 3 suits (Red/Green/Black), each with:                ║
-║    · Numbered cards 1-9    · 4 Dragon cards (RD/GD/BD)       ║
-║    · 1 Flower card (FL) shared across all suits              ║
-║                                                              ║
-║  RULES:                                                      ║
-║    · Stack cards on columns: different suit, value - 1       ║
-║      e.g. R5 can go on G6 or B6, but not R6                  ║
-║    · Foundation builds up by suit: R1 → R2 → ... → R9        ║
-║    · 3 Free Cells: each holds 1 card temporarily             ║
-║    · Flower card goes to the flower slot (auto if exposed)   ║
-║    · 4 same-color Dragons can be merged when all exposed     ║
-║      (locks one free cell permanently)                       ║
-╠══════════════════════════════════════════════════════════════╣
-║  COMMANDS (case-insensitive):                                ║
-║                                                              ║
-║  cc  <src> <dst>         Move top card: column → column      ║
-║  cc  <src>:<N> <dst>     Move stack of N+1 cards from top    ║
-║                          (0=top card only, 1=top 2, etc.)    ║
-║  cf  <col> <cell>        Move top card: column → free cell   ║
-║  fc  <cell> <col>        Move card: free cell → column       ║
-║  ctf <col>               Move top card: column → foundation  ║
-║  ftf <cell>              Move card: free cell → foundation   ║
-║  dragon r|g|b            Merge all 4 exposed dragons         ║
-║  undo                    Undo last move                      ║
-║  solve                   Run A* solver (suggest moves)       ║
-║  new                     Start a new random game             ║
-║  quit                    Exit                                ║
-║  help | h | ?            Show this help                      ║
-╠══════════════════════════════════════════════════════════════╣
-║  Example: cc 4:2 7  →  move top 3 cards of col 4 to col 7    ║
-║                                                              ║
-║  * Safe cards are moved to foundation automatically.         ║
-╚══════════════════════════════════════════════════════════════╝
+{commands}
+----------------------------------------------
+35          move from column 3 to 5
+3+2 5       move 2 cards from 3 to 5
+3*5         move the longest legal stack
+3a  a5      store or retrieve a card (a, b, c)
+3f  af      send to foundation
+dr  dg  db  merge red, green or black dragons
+d           progress   {completed} done
+u undo    s solve   n new    q quit   ? help
+
+{keys}
+Tab / Shift-Tab    cycle legal moves
+Left / Right       select source on empty line
+Up / Down          3 or 3+ to adjust stack
+                   empty prompt for history
+Space              choose target while navigating
+Enter              confirm     Esc  cancel
+
+Stack down by one in a different suit. Build
+foundations from 1 to 9. Safe cards and FL move
+automatically. Merge four exposed dragons of one
+suit to lock a free cell and clear those dragons.
 "#
         );
     }
 
     fn win(&mut self) {
-        println!(
-            "\n\x1b[33m\
+        let banner = crate::cli::style::Ink::Gold.paint(
+            "\n\
             \n  ██╗    ██╗ ██████╗ ███╗   ██╗██╗\
             \n  ██║    ██║██╔═══██╗████╗  ██║██║\
             \n  ██║ █╗ ██║██║   ██║██╔██╗ ██║██║\
             \n  ██║███╗██║██║   ██║██║╚██╗██║╚═╝\
             \n  ╚███╔███╔╝╚██████╔╝██║ ╚████║██╗\
             \n   ╚══╝╚══╝  ╚═════╝ ╚═╝  ╚═══╝╚═╝\
-            \n\x1b[0m\
-            \n  Congratulations! You solved it!  Type 'new' for another game.\n"
+            \n"
         );
+        println!("{banner}\n  Congratulations! You solved it!  Type 'new' for another game.\n");
     }
 }

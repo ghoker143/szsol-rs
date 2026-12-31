@@ -25,6 +25,7 @@ mod board;
 mod card;
 mod config;
 mod command;
+mod cli;
 mod event;
 mod game;
 mod history;

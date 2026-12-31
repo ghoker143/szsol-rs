@@ -13,8 +13,8 @@
  * GNU General Public License for more details.
  *
  * RELICENSING NOTICE:
- * This project was originally released under the MIT License. As of March 2026, 
- * the sole copyright holder (ghoker143) has officially transitioned the 
+ * This project was originally released under the MIT License. As of March 2026,
+ * the sole copyright holder (ghoker143) has officially transitioned the
  * entire project and its history to the GNU General Public License v3.0.
  *
  * You should have received a copy of the GNU General Public License
@@ -55,90 +55,89 @@ pub enum Command {
 
 /// Parse a single line of text input into a `Command`.
 ///
-/// Syntax reference (case-insensitive):
-/// ```
-/// cc <src_col> <dst_col>            -- Move top card column→column
-/// cc <src_col>:<depth> <dst_col>    -- Move stack column→column (0=top)
-/// cf <src_col> <cell_idx>           -- Move column top → free cell
-/// fc <cell_idx> <dst_col>           -- Move free cell → column
-/// ctf <src_col>                     -- Move column top → foundation
-/// ftf <cell_idx>                    -- Move free cell → foundation
-/// dragon r|g|b                      -- Merge dragons of a suit
-/// undo                              -- Undo last move
-/// solve                             -- Run solver (BFS)
-/// new                               -- New game
-/// quit | q                          -- Quit
-/// help | h | ?                      -- Help
-/// ```
-pub fn parse_command(input: &str) -> Result<Command, String> {
+/// Moves use source and destination keys, optionally with a count (`3+2 5`)
+/// or the longest stack accepted by the destination (`3*5`).
+pub fn parse_command(input: &str, board: &crate::board::Board) -> Result<Command, String> {
     let input = input.trim();
     if input.is_empty() {
         return Err("Empty input".to_string());
     }
 
     let tokens: Vec<&str> = input.split_whitespace().collect();
-    let cmd = tokens[0].to_lowercase();
+    if let [src, dst] = tokens.as_slice()
+        && let Some((col, count)) = src.split_once('+')
+    {
+        let count = count
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or("Use a positive card count")?;
+        return Ok(Command::ColumnToColumn {
+            src: parse_col_idx(col)?,
+            stack_start: count - 1,
+            dst: parse_col_idx(dst)?,
+        });
+    }
+    let short = tokens.concat().to_ascii_lowercase();
+    match short.as_bytes() {
+        [s @ b'0'..=b'7', d @ b'0'..=b'7'] => {
+            return Ok(Command::ColumnToColumn {
+                src: (s - b'0') as usize,
+                stack_start: 0,
+                dst: (d - b'0') as usize,
+            });
+        }
+        [s @ b'0'..=b'7', b'*', d @ b'0'..=b'7'] => {
+            let (src, dst) = ((s - b'0') as usize, (d - b'0') as usize);
+            let len = board.columns[src].len();
+            let start = (0..len)
+                .find(|&i| board.check_stack(src, i, dst).is_ok())
+                .ok_or("No stack fits this destination")?;
+            return Ok(Command::ColumnToColumn {
+                src,
+                stack_start: len - start - 1,
+                dst,
+            });
+        }
+        [s @ b'0'..=b'7', d @ b'a'..=b'c'] => {
+            return Ok(Command::ColumnToFreeCell {
+                src_col: (s - b'0') as usize,
+                dst_cell: (d - b'a') as usize,
+            });
+        }
+        [s @ b'a'..=b'c', d @ b'0'..=b'7'] => {
+            return Ok(Command::FreeCellToColumn {
+                src_cell: (s - b'a') as usize,
+                dst_col: (d - b'0') as usize,
+            });
+        }
+        [s @ b'0'..=b'7', b'f'] => {
+            return Ok(Command::ColumnToFoundation {
+                src: (s - b'0') as usize,
+            });
+        }
+        [s @ b'a'..=b'c', b'f'] => {
+            return Ok(Command::FreeCellToFoundation {
+                src_cell: (s - b'a') as usize,
+            });
+        }
+        _ => {}
+    }
 
-    match cmd.as_str() {
-        "cc" => {
-            if tokens.len() < 3 {
-                return Err("Usage: cc <src[:<depth>]> <dst>".to_string());
-            }
-            let dst: usize = parse_col_idx(tokens[2])?;
-            // Parse optional stack depth: "3:2" means column 3, starting 2 from top.
-            if let Some((col_part, depth_part)) = tokens[1].split_once(':') {
-                let src: usize = parse_col_idx(col_part)?;
-                let stack_start: usize = depth_part.parse().map_err(|_| "Invalid depth".to_string())?;
-                Ok(Command::ColumnToColumn { src, stack_start, dst })
-            } else {
-                let src: usize = parse_col_idx(tokens[1])?;
-                Ok(Command::ColumnToColumn { src, stack_start: 0, dst })
-            }
-        }
-        "cf" => {
-            if tokens.len() < 3 {
-                return Err("Usage: cf <src_col> <cell_idx>".to_string());
-            }
-            Ok(Command::ColumnToFreeCell {
-                src_col: parse_col_idx(tokens[1])?,
-                dst_cell: parse_cell_idx(tokens[2])?,
-            })
-        }
-        "fc" => {
-            if tokens.len() < 3 {
-                return Err("Usage: fc <cell_idx> <dst_col>".to_string());
-            }
-            Ok(Command::FreeCellToColumn {
-                src_cell: parse_cell_idx(tokens[1])?,
-                dst_col: parse_col_idx(tokens[2])?,
-            })
-        }
-        "ctf" => {
-            if tokens.len() < 2 {
-                return Err("Usage: ctf <src_col>".to_string());
-            }
-            Ok(Command::ColumnToFoundation { src: parse_col_idx(tokens[1])? })
-        }
-        "ftf" => {
-            if tokens.len() < 2 {
-                return Err("Usage: ftf <cell_idx>".to_string());
-            }
-            Ok(Command::FreeCellToFoundation { src_cell: parse_cell_idx(tokens[1])? })
-        }
-        "dragon" | "dr" => {
-            if tokens.len() < 2 {
-                return Err("Usage: dragon r|g|b".to_string());
-            }
-            let suit = parse_suit(tokens[1])?;
-            Ok(Command::MergeDragons { suit })
-        }
-
+    use crate::card::Suit;
+    match input.to_ascii_lowercase().as_str() {
+        "dr" => Ok(Command::MergeDragons { suit: Suit::Red }),
+        "dg" => Ok(Command::MergeDragons { suit: Suit::Green }),
+        "db" => Ok(Command::MergeDragons { suit: Suit::Black }),
         "undo" | "u" => Ok(Command::Undo),
-        "solve" => Ok(Command::Solve),
+        "solve" | "s" => Ok(Command::Solve),
         "new" | "n" => Ok(Command::NewGame),
         "quit" | "q" | "exit" => Ok(Command::Quit),
         "help" | "h" | "?" => Ok(Command::Help),
-        _ => Err(format!("Unknown command '{}'. Type 'help' for help.", tokens[0])),
+        _ => Err(format!(
+            "Unknown command '{}'. Type 'help' for help.",
+            tokens[0]
+        )),
     }
 }
 
@@ -154,27 +153,4 @@ fn parse_col_idx(s: &str) -> Result<usize, String> {
         ));
     }
     Ok(n)
-}
-
-fn parse_cell_idx(s: &str) -> Result<usize, String> {
-    let n: usize = s
-        .parse()
-        .map_err(|_| format!("'{}' is not a valid free-cell index", s))?;
-    if n >= crate::board::NUM_FREE_CELLS {
-        return Err(format!(
-            "Free-cell index {} out of range (0–{})",
-            n,
-            crate::board::NUM_FREE_CELLS - 1
-        ));
-    }
-    Ok(n)
-}
-
-fn parse_suit(s: &str) -> Result<crate::card::Suit, String> {
-    match s.to_lowercase().as_str() {
-        "r" | "red" => Ok(crate::card::Suit::Red),
-        "g" | "green" => Ok(crate::card::Suit::Green),
-        "b" | "black" => Ok(crate::card::Suit::Black),
-        _ => Err(format!("'{}' is not a valid suit. Use r, g, or b.", s)),
-    }
 }
